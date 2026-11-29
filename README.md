@@ -16,7 +16,7 @@ Most multimodal emotion models mix all inputs into one representation. This proj
 
 <img width="898" height="449" alt="Architecture_Final" src="https://github.com/user-attachments/assets/c32e2996-8c44-489f-9436-fd75a4a987f5" />
 
-The model has five stages.
+Our model has five stages.
 
 1. Feature extraction (one branch per modality)
    
