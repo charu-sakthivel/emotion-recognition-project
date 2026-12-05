@@ -60,8 +60,11 @@ def softmax(w, t=1.0, axis=None):
   return dist
 
 def min_cosine(student, teacher, option, weights=None):
-  cosine = torch.nn.CosineEmbeddingLoss()
-  dists = cosine(student, teacher.detach(), torch.tensor([-1]).cuda())
+  cosine = torch.nn.CosineEmbeddingLoss(reduction='none')
+  targets = torch.full(
+      (student.shape[0],), -1, dtype=torch.long, device=student.device
+  )
+  dists = cosine(student, teacher.detach(), targets)
   if weights is None:
     dist = dists.mean()
   else:

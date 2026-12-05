@@ -129,9 +129,12 @@ def _run(args, num_workers=4, is_tune=False, from_sena=False):
         args.w_losses_high = [1, 10]  # weights for losses: [logit, repr]
         args.metric_high = 'l1'  # distance metric for distillation loss
 
-        to_idx = [0, 1, 2]  # all modalities can be distilled from each other simultaneously
-        from_idx = [0, 1, 2]  # all modalities can be distilled from each other simultaneously
+        to_idx = [0, 1, 2, 3]
+        from_idx = [0, 1, 2, 3]
         assert len(from_idx) >= 1
+        edge_count = len(to_idx) * (len(from_idx) - 1)
+        prior_low = softmax([0] * edge_count, 0.25)
+        prior_high = softmax([0] * edge_count, 0.25)
 
         model = []
         model_CAM_DGD = getattr(CAM_DGD, 'CAM_DGD')(args)
@@ -140,7 +143,7 @@ def _run(args, num_workers=4, is_tune=False, from_sena=False):
                                                                                args.dst_feature_dim_nheads[0],
                                                                                gd_size=args.gd_size_low,
                                                                                to_idx=to_idx, from_idx=from_idx,
-                                                                               gd_prior=softmax([0, 0, 1, 0, 1, 0], 0.25),
+                                                                               gd_prior=prior_low,
                                                                                gd_reg=10,
                                                                                w_losses=args.w_losses_low,
                                                                                metric=args.metric_low,
@@ -152,7 +155,7 @@ def _run(args, num_workers=4, is_tune=False, from_sena=False):
                                                                                    args.dst_feature_dim_nheads[0] * 2,
                                                                                    gd_size=args.gd_size_high,
                                                                                    to_idx=to_idx, from_idx=from_idx,
-                                                                                   gd_prior=softmax([0, 0, 1, 0, 1, 1], 0.25),
+                                                                                   gd_prior=prior_high,
                                                                                    gd_reg=10,
                                                                                    w_losses=args.w_losses_high,
                                                                                    metric=args.metric_high,

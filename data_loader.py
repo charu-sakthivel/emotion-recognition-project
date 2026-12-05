@@ -1,4 +1,5 @@
 import logging
+import os
 import pickle
 import numpy as np
 import torch
@@ -14,9 +15,9 @@ class MMDataset(Dataset):
 
         if self.context_image_features_path:
             with open(self.context_image_features_path, 'rb') as f:
-                self.context_image_features = pickle.load(f)  # Load the tuple (context_frames, context_depth_maps)
+                self.context_image_features = pickle.load(f)
         else:
-            self.context_image_features = None  # If no path is provided, set to None
+            self.context_image_features = None
 
         DATASET_MAP = {
             'mosi': self.__init_mosi,
@@ -56,12 +57,10 @@ class MMDataset(Dataset):
             self.vision = data_V[self.mode]['vision'].astype(np.float32)
             self.args['feature_dims'][2] = self.vision.shape[2]
         
-        # ==================================================================================================
-
         if self.context_image_features is not None:
-            context_frames, context_depth_maps = self.context_image_features
-            # Example: Concatenate the context frames and depth maps with existing vision features
-            self.vision = np.concatenate((self.vision, context_frames, context_depth_maps), axis=-1)  # Adjust based on your feature shapes
+            self.context_frames, self.context_depth_maps = self.__load_context()
+        else:
+            self.context_frames = self.context_depth_maps = None
 
         self.labels = {
             'M': np.array(data[self.mode]['regression_labels']).astype(np.float32)
@@ -88,6 +87,50 @@ class MMDataset(Dataset):
 
     def __init_sims(self):
         return self.__init_mosi()
+
+    @staticmethod
+    def __context_key(sample_id):
+        value = str(sample_id)
+        return os.path.splitext(os.path.basename(value))[0]
+
+    def __load_context(self):
+        frame_sequences, depth_sequences = [], []
+        video_features = self.context_image_features
+        missing_ids = []
+        for sample_id in self.ids:
+            key = self.__context_key(sample_id)
+            context = video_features.get(key)
+            if context is None:
+                context = video_features.get(str(sample_id))
+            if context is None:
+                missing_ids.append(str(sample_id))
+                continue
+            if not isinstance(context, dict) or not {
+                'context_frames', 'depth_maps'
+            }.issubset(context):
+                raise ValueError(
+                    f"Context entry {key!r} must contain context_frames and depth_maps"
+                )
+            frames = np.asarray(context['context_frames'])
+            depth = np.asarray(context['depth_maps'])
+            if frames.ndim != 4 or frames.shape[-1] != 3 or depth.ndim != 3:
+                raise ValueError(
+                    f"Context entry {key!r} has invalid shapes "
+                    f"{frames.shape} and {depth.shape}"
+                )
+            if len(frames) != len(depth) or len(frames) == 0:
+                raise ValueError(f"Context entry {key!r} has mismatched/empty sequences")
+            target_length = self.vision.shape[1]
+            indices = np.linspace(0, len(frames) - 1, target_length).round().astype(int)
+            frame_sequences.append(frames[indices].astype(np.float32) / 255.0)
+            depth_sequences.append(depth[indices].astype(np.float32))
+        if missing_ids:
+            preview = ', '.join(missing_ids[:5])
+            raise KeyError(
+                f"Context features are missing {len(missing_ids)} sample IDs "
+                f"(first: {preview})"
+            )
+        return np.stack(frame_sequences), np.stack(depth_sequences)
 
     def __truncate(self):
         def do_truncate(modal_features, length):
@@ -146,6 +189,9 @@ class MMDataset(Dataset):
             'id': self.ids[index],
             'labels': {k: torch.Tensor(v[index].reshape(-1)) for k, v in self.labels.items()}
         } 
+        if self.context_frames is not None:
+            sample['context_frames'] = torch.from_numpy(self.context_frames[index])
+            sample['depth_maps'] = torch.from_numpy(self.context_depth_maps[index])
         if not self.args['need_data_aligned']:
             sample['audio_lengths'] = self.audio_lengths[index]
             sample['vision_lengths'] = self.vision_lengths[index]
@@ -153,10 +199,11 @@ class MMDataset(Dataset):
 
 def MMDataLoader(args, num_workers):
 
+    context_path = args.get('context_feature_path')
     datasets = {
-        'train': MMDataset(args, mode='train', context_image_features_path=".\\dataset\\MOSEI\\Processed\\context_features.pkl"),
-        'valid': MMDataset(args, mode='valid', context_image_features_path=".\\dataset\\MOSEI\\Processed\\context_features.pkl"),
-        'test': MMDataset(args, mode='test', context_image_features_path=".\\dataset\\MOSEI\\Processed\\context_features.pkl")
+        'train': MMDataset(args, mode='train', context_image_features_path=context_path),
+        'valid': MMDataset(args, mode='valid', context_image_features_path=context_path),
+        'test': MMDataset(args, mode='test', context_image_features_path=context_path)
     }
 
     if 'seq_lens' in args:

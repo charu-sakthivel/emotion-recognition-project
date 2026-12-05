@@ -1,7 +1,6 @@
 """Graph distillation for hetero GD"""
 
 import torch
-from torch.autograd import Variable
 import torch.nn as nn
 import torch.nn.functional as F
 from ..utils import distance_metric, min_cosine
@@ -24,7 +23,7 @@ class DistillationKernel(nn.Module):
     self.to_idx = to_idx
     self.from_idx = from_idx
     self.alpha = alpha
-    self.gd_prior = Variable(torch.FloatTensor(gd_prior).cuda())
+    self.register_buffer("gd_prior", torch.as_tensor(gd_prior, dtype=torch.float32))
     self.gd_reg = gd_reg
     self.w_losses = w_losses
     self.metric = metric
@@ -69,7 +68,7 @@ class DistillationKernel(nn.Module):
     x = 0
     for j in self.to_idx:
       for i, idx in enumerate(self.from_idx):
-        if i == j:
+        if idx == j:
           continue
         else:
           w_distill = edges[x] + self.gd_prior[x]

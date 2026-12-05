@@ -33,6 +33,12 @@ def get_config_regression(model_name, dataset_name, config_file=""):
     config.update(model_common_args)
     config.update(model_dataset_args)
     config['featurePath'] = os.path.join(config_all['datasetCommonParams']['dataset_root_dir'], config['featurePath'])
+    config['context_feature_path'] = os.path.join(
+        config_all['datasetCommonParams']['dataset_root_dir'],
+        dataset_name.upper(),
+        'Processed',
+        'context_features.pkl',
+    )
     config = edict(config)
 
     return config

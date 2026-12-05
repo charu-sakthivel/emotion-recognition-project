@@ -80,27 +80,26 @@ class CAM_DGD():
 
                     logits_homo, reprs_homo, logits_hetero, reprs_hetero = [], [], [], []
 
-                    output = model[0](text, audio, vision, is_distill=True)
+                    context_frames = batch_data['context_frames'].to(self.args.device)
+                    depth_maps = batch_data['depth_maps'].to(self.args.device)
+                    output = model[0](
+                        text, audio, vision, context_frames, depth_maps,
+                        is_distill=True,
+                    )
 
-                    # logits for homo GD
-                    logits_homo.append(output['logits_l_homo'])
-                    logits_homo.append(output['logits_v_homo'])
-                    logits_homo.append(output['logits_a_homo'])
-
-                    # reprs for homo GD
-                    reprs_homo.append(output['repr_l_homo'])
-                    reprs_homo.append(output['repr_v_homo'])
-                    reprs_homo.append(output['repr_a_homo'])
-
-                    # logits for hetero GD
-                    logits_hetero.append(output['logits_l_hetero'])
-                    logits_hetero.append(output['logits_v_hetero'])
-                    logits_hetero.append(output['logits_a_hetero'])
-
-                    # reprs for hetero GD
-                    reprs_hetero.append(output['repr_l_hetero'])
-                    reprs_hetero.append(output['repr_v_hetero'])
-                    reprs_hetero.append(output['repr_a_hetero'])
+                    modality_names = ('l', 'a', 'v', 'i')
+                    logits_homo = [
+                        output[f'logits_{name}_homo'] for name in modality_names
+                    ]
+                    reprs_homo = [
+                        output[f'repr_{name}_homo'] for name in modality_names
+                    ]
+                    logits_hetero = [
+                        output[f'logits_{name}_hetero'] for name in modality_names
+                    ]
+                    reprs_hetero = [
+                        output[f'repr_{name}_hetero'] for name in modality_names
+                    ]
 
                     logits_homo = torch.stack(logits_homo)
                     reprs_homo = torch.stack(reprs_homo)
@@ -116,43 +115,52 @@ class CAM_DGD():
 
                     # task loss
                     loss_task_all = self.criterion(output['output_logit'], labels)
-                    loss_task_l_homo = self.criterion(output['logits_l_homo'], labels)
-                    loss_task_v_homo = self.criterion(output['logits_v_homo'], labels)
-                    loss_task_a_homo = self.criterion(output['logits_a_homo'], labels)
-                    loss_task_l_hetero = self.criterion(output['logits_l_hetero'], labels)
-                    loss_task_v_hetero = self.criterion(output['logits_v_hetero'], labels)
-                    loss_task_a_hetero = self.criterion(output['logits_a_hetero'], labels)
-                    loss_task_c = self.criterion(output['logits_c'], labels)
-                    loss_task = loss_task_all + loss_task_l_homo + loss_task_v_homo + loss_task_a_homo + loss_task_l_hetero + loss_task_v_hetero + loss_task_a_hetero + loss_task_c
+                    loss_task = loss_task_all + self.criterion(
+                        output['logits_c'], labels
+                    )
+                    for name in modality_names:
+                        loss_task += self.criterion(
+                            output[f'logits_{name}_homo'], labels
+                        )
+                        loss_task += self.criterion(
+                            output[f'logits_{name}_hetero'], labels
+                        )
 
                     # reconstruction loss
-                    loss_recon_l = self.MSE(output['recon_l'], output['origin_l'])
-                    loss_recon_v = self.MSE(output['recon_v'], output['origin_v'])
-                    loss_recon_a = self.MSE(output['recon_a'], output['origin_a'])
-                    loss_recon = loss_recon_l + loss_recon_v + loss_recon_a
+                    loss_recon = sum(
+                        self.MSE(output[f'recon_{name}'], output[f'origin_{name}'])
+                        for name in modality_names
+                    )
 
                     # cycle consistency loss between s_x and s_x_r
-                    loss_sl_slr = self.MSE(output['s_l'].permute(1, 2, 0), output['s_l_r'])
-                    loss_sv_slv = self.MSE(output['s_v'].permute(1, 2, 0), output['s_v_r'])
-                    loss_sa_sla = self.MSE(output['s_a'].permute(1, 2, 0), output['s_a_r'])
-                    loss_s_sr = loss_sl_slr + loss_sv_slv + loss_sa_sla
+                    loss_s_sr = sum(
+                        self.MSE(
+                            output[f's_{name}'].transpose(1, 2),
+                            output[f's_{name}_r'],
+                        )
+                        for name in modality_names
+                    )
 
                     # ort loss
-                    cosine_similarity_s_c_l = self.cosine(output['s_l'].reshape(-1, 30), output['c_l'].reshape(-1, 30), torch.tensor([-1]).cuda())
-                    cosine_similarity_s_c_v = self.cosine(output['s_v'].reshape(-1, 30), output['c_v'].reshape(-1, 30), torch.tensor([-1]).cuda())
-                    cosine_similarity_s_c_a = self.cosine(output['s_a'].reshape(-1, 30), output['c_a'].reshape(-1, 30), torch.tensor([-1]).cuda())
-                    loss_ort = cosine_similarity_s_c_l + cosine_similarity_s_c_v + cosine_similarity_s_c_a
+                    loss_ort = sum(
+                        self.cosine(
+                            output[f's_{name}'].reshape(-1, output[f's_{name}'].shape[-1]),
+                            output[f'c_{name}'].reshape(-1, output[f'c_{name}'].shape[-1]),
+                            torch.full(
+                                (output[f's_{name}'].numel() // output[f's_{name}'].shape[-1],),
+                                -1,
+                                device=self.args.device,
+                            ),
+                        )
+                        for name in modality_names
+                    )
 
                     # margin loss
-                    c_l, c_v, c_a = output['c_l_sim'], output['c_v_sim'], output['c_a_sim']
                     ids, feats = [], []
                     for i in range(labels.size(0)):
-                        feats.append(c_l[i].view(1, -1))
-                        feats.append(c_v[i].view(1, -1))
-                        feats.append(c_a[i].view(1, -1))
-                        ids.append(labels[i].view(1, -1))
-                        ids.append(labels[i].view(1, -1))
-                        ids.append(labels[i].view(1, -1))
+                        for name in modality_names:
+                            feats.append(output[f'c_{name}_sim'][i].view(1, -1))
+                            ids.append(labels[i].view(1, -1))
                     feats = torch.cat(feats, dim=0)
                     ids = torch.cat(ids, dim=0)
                     loss_sim = self.sim_loss(ids, feats)
@@ -249,7 +257,12 @@ class CAM_DGD():
                     text = batch_data['text'].to(self.args.device)
                     labels = batch_data['labels']['M'].to(self.args.device)
                     labels = labels.view(-1, 1)
-                    output = model(text, audio, vision, is_distill=True)
+                    output = model(
+                        text, audio, vision,
+                        batch_data['context_frames'].to(self.args.device),
+                        batch_data['depth_maps'].to(self.args.device),
+                        is_distill=True,
+                    )
                     loss = self.criterion(output['output_logit'], labels)
                     eval_loss += loss.item()
                     y_pred.append(output['output_logit'].cpu())
