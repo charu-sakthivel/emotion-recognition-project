@@ -97,5 +97,18 @@ We evaluate on CMU-MOSEI in the aligned and unaligned settings, reporting 7-clas
 - Evaluated on one dataset (CMU-MOSEI), which is mostly single-speaker video, so scene context may carry limited signal.
 - Validation and test accuracy plateau early in training while training accuracy keeps rising, even with early  stopping, so the model would likely benefit from stronger regularization or more data.
 
+## Credits
+
+**Team:** Charu Netra Sakthivel, Rutu Shrikar Desai, and Rachana A.
+
+**Guided by:** Dr. Kayarvizhy N and Rekha G S, B.M.S. College of Engineering.
+
+Built on the [official DMD code](https://github.com/mdswyz/DMD): Li, Wang & Cui,
+"Decoupled Multimodal Distilling for Emotion Recognition," CVPR 2023 (MIT License).
+
+Depth maps use [MiDaS](https://github.com/isl-org/MiDaS) (Intel ISL, MIT License);
+background masking uses torchvision's pretrained DeepLabV3.
+
+See [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES) for the full license notices.
 
 
