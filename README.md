@@ -103,6 +103,8 @@ We evaluate on CMU-MOSEI in the aligned and unaligned settings, reporting 7-clas
 
 **Guided by:** Dr. Kayarvizhy N and Rekha G S, B.M.S. College of Engineering.
 
+Dataset: CMU-MOSEI. Zadeh, Liang, Poria, Cambria & Morency, "Multimodal Language Analysis in the Wild: CMU-MOSEI Dataset and Interpretable Dynamic Fusion Graph," ACL 2018.
+
 Built on the [official DMD code](https://github.com/mdswyz/DMD): Li, Wang & Cui,
 "Decoupled Multimodal Distilling for Emotion Recognition," CVPR 2023 (MIT License).
 
